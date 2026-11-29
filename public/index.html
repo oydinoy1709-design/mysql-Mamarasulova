@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ismlar ro‘yxati</title>
+  <style>
+    body { font-family: Georgia, serif; color: #22352d; background: #faf8f2; max-width: 480px; margin: 40px auto; padding: 0 16px; }
+    form p { margin: 8px 0; }
+    .fields { display: flex; gap: 8px; }
+    input, button { font: inherit; padding: 8px 12px; border: 1px solid #717e74; border-radius: 4px; }
+    input { flex: 1; min-width: 0; }
+    button { cursor: pointer; color: #fff; background: #295641; }
+    button:hover:not(:disabled) { background: #1d4332; }
+    button:disabled { cursor: wait; opacity: .65; }
+    .list-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid #d9dcd1; }
+    #refresh { background: transparent; color: #295641; }
+    #refresh:hover:not(:disabled) { background: #e9ede4; }
+    #form-message { min-height: 1.2em; }
+    li { margin: 8px 0; overflow-wrap: anywhere; }
+    time, .hint { color: #505f54; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Ismingizni qoldiring</h1>
+    <form id="name-form">
+      <label for="name">Ismingiz</label>
+      <p class="fields">
+        <input id="name" name="name" placeholder="Ism" maxlength="100" required aria-describedby="name-hint">
+        <button id="save" type="submit">Saqlash</button>
+      </p>
+      <p id="name-hint" class="hint">Saqlangan ismlar barcha tashrif buyuruvchilarga ko‘rinadi.</p>
+      <p id="form-message" role="status"></p>
+    </form>
+    <section aria-labelledby="list-title">
+      <div class="list-heading">
+        <h2 id="list-title">Saqlangan ismlar</h2>
+        <button id="refresh" type="button">Yangilash</button>
+      </div>
+      <p id="list-message" role="status">Ismlar yuklanmoqda…</p>
+      <ul id="list"></ul>
+    </section>
+  </main>
+
+<script>
+const API = "/api/names";
+const form = document.getElementById("name-form");
+const input = document.getElementById("name");
+const save = document.getElementById("save");
+const formMessage = document.getElementById("form-message");
+const listMessage = document.getElementById("list-message");
+const refresh = document.getElementById("refresh");
+const list = document.getElementById("list");
+let activeLoad;
+
+function createListItem(row) {
+  const item = document.createElement("li");
+  const time = document.createElement("time");
+  time.dateTime = row.createdAt;
+  time.textContent = new Date(row.createdAt).toLocaleString("uz-UZ");
+  item.append(row.name, " — ", time);
+  return item;
+}
+
+async function load() {
+  activeLoad?.abort();
+  const controller = new AbortController();
+  activeLoad = controller;
+  refresh.disabled = true;
+  listMessage.textContent = "Ismlar yuklanmoqda…";
+
+  try {
+    const response = await fetch(API, { signal: controller.signal });
+    if (!response.ok) throw new Error("Load failed");
+    const rows = await response.json();
+    if (controller.signal.aborted) return;
+    list.replaceChildren(...rows.map(createListItem));
+    listMessage.textContent = rows.length ? "" : "Hali hech kim ism qoldirmagan.";
+  } catch {
+    if (controller.signal.aborted) return;
+    listMessage.textContent = "Ro‘yxatni yuklab bo‘lmadi. Qayta urinib ko‘ring.";
+  } finally {
+    if (activeLoad === controller) {
+      activeLoad = undefined;
+      refresh.disabled = false;
+    }
+  }
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (save.disabled) return;
+  const name = input.value.trim();
+  if (!name) {
+    formMessage.textContent = "Ismingizni kiriting.";
+    input.focus();
+    return;
+  }
+
+  save.disabled = true;
+  input.readOnly = true;
+  formMessage.textContent = "Saqlanmoqda…";
+
+  try {
+    const response = await fetch(API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!response.ok) throw new Error("Save failed");
+    const saved = await response.json();
+    input.value = "";
+    list.prepend(createListItem(saved));
+    formMessage.textContent = "Ism saqlandi.";
+    void load();
+  } catch {
+    formMessage.textContent = "Ismni saqlab bo‘lmadi. Qayta urinib ko‘ring.";
+  } finally {
+    input.readOnly = false;
+    save.disabled = false;
+  }
+});
+
+refresh.addEventListener("click", load);
+load();
+</script>
+</body>
+</html>
